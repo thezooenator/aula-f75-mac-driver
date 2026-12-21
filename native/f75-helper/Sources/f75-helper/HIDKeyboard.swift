@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import IOKit.hid
 
@@ -42,9 +43,8 @@ final class HIDKeyboard {
     /// Seize the cable interface so its input (the knob) reaches only the helper. Kept across reconnects.
     var exclusive = false {
         didSet {
-            guard exclusive != oldValue, let device else { return }
-            IOHIDDeviceClose(device, IOOptionBits(kIOHIDOptionsTypeNone))
-            open(device)
+            guard exclusive != oldValue else { return }
+            reopen()
         }
     }
 
@@ -76,6 +76,25 @@ final class HIDKeyboard {
         IOHIDManagerScheduleWithRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.defaultMode.rawValue)
         IOHIDManagerOpen(manager, IOOptionBits(kIOHIDOptionsTypeNone))
         refresh()
+
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        ) { [weak self] _ in self?.reseizeSoon() }
+    }
+
+    private func reopen() {
+        guard let device else { return }
+        IOHIDDeviceClose(device, IOOptionBits(kIOHIDOptionsTypeNone))
+        open(device)
+    }
+
+    /// A seize taken while macOS is still attaching the keyboard doesn't hold, so retake it.
+    private func reseizeSoon() {
+        guard exclusive, let current = device else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            guard let self, self.exclusive, self.device === current else { return }
+            self.reopen()
+        }
     }
 
     private func refresh() {
@@ -94,6 +113,7 @@ final class HIDKeyboard {
         if let config, config !== device {
             device = config
             open(config)
+            reseizeSoon()
         } else if config == nil {
             device = nil
             isSeized = false
