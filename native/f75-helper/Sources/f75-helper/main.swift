@@ -31,14 +31,17 @@ final class Server {
     /// Over the radio the keyboard falls back to its own effect quickly when
     /// frames stop, so even an unchanged frame is repeated this often (seconds).
     private static let dongleRefresh: TimeInterval = 0.25
-    /// Explicit Fn yield only (menu item). Does not affect normal live-lighting speed.
+    /// Fn yield (menu item) and the quiet period after the cable connects.
     private var yieldUntil = Date.distantPast
+    private static let startupQuiet: TimeInterval = 3
     private var lastDongleReports: [[UInt8]] = []
     private var lastDongleSent = Date.distantPast
 
     init() {
         keyboard.onChange = { [weak self] transport in
             self?.stopDirect()
+            // Lighting sent while the keyboard starts up leaves the knob dead.
+            if transport == .wired { self?.yieldUntil = Date().addingTimeInterval(Self.startupQuiet) }
             emit(["event": "connection", "connected": transport != nil, "info": self?.keyboard.info as Any? ?? NSNull()])
         }
         audio.onBands = { bands in
